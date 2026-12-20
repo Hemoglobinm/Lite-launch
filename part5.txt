@@ -1,0 +1,315 @@
+divider(c4);
+        slider(c4, "Height", "islandH", 10, 30, -10, "dp");
+        divider(c4);
+        slider(c4, "Vertical position", "islandY", 10, 20, -10, "dp");
+        divider(c4);
+        actionRow(c4, "Preview Dynamic Island", "Expands the pill for a moment", v -> U.island(this, true));
+
+        section("Home screen");
+        LinearLayout c5 = card();
+        segmented(c5, "Grid columns", "cols", new String[]{"4", "5"}, 0);
+        divider(c5);
+        slider(c5, "Icon size", "iconSize", 12, 32, 40, "dp");
+        divider(c5);
+        segmented(c5, "Icon shape", "shape", new String[]{"Original", "Circle", "Squircle", "Rounded"}, 0);
+        divider(c5);
+        toggle(c5, "App names", "Show labels under home icons", "labels", true);
+        divider(c5);
+        toggle(c5, "Search bar", "Quick search pill above the dock", "showSearch", true);
+        divider(c5);
+        slider(c5, "Dock opacity", "dockAlpha", 20, 100, 0, "%");
+        divider(c5);
+        slider(c5, "App drawer opacity", "drawerAlpha", 94, 60, 40, "%");
+        divider(c5);
+        segmented(c5, "Swipe down", "swipeDown", new String[]{"Notifications", "Search"}, 0);
+
+        section("Clock");
+        LinearLayout c6 = card();
+        segmented(c6, "Style", "clockStyle", new String[]{"Thin", "Regular", "Bold", "Hidden"}, 0);
+        divider(c6);
+        slider(c6, "Size", "clockSize", 24, 56, 40, "sp");
+        divider(c6);
+        toggle(c6, "Date", "Show the date under the clock", "showDate", true);
+
+        section("Accent colour");
+        LinearLayout c7 = card();
+        swatches(c7);
+
+        section("More");
+        LinearLayout c8 = card();
+        actionRow(c8, "Wallpaper", "iPhone-style picker", v -> startActivity(new Intent(this, WallpaperActivity.class)));
+        divider(c8);
+        actionRow(c8, "Default home app", "Make LaunchLite your launcher", v -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_HOME_SETTINGS));
+            } catch (Exception e) {
+                startActivity(new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS));
+            }
+        });
+        divider(c8);
+        actionRow(c8, "Reset appearance", "Back to default look (keeps your apps)", v -> {
+            SharedPreferences sp = U.sp(this);
+            SharedPreferences.Editor ed = sp.edit();
+            for (String k : new ArrayList<>(sp.getAll().keySet())) {
+                if (!k.equals("dock") && !k.equals("home") && !k.equals("notchW") && !k.equals("notchH")) ed.remove(k);
+            }
+            ed.apply();
+            U.island(this, false);
+            Toast.makeText(this, "Reset", Toast.LENGTH_SHORT).show();
+            recreate();
+        });
+
+        for (int i = 0; i < col.getChildCount(); i++) {
+            View c = col.getChildAt(i);
+            c.setAlpha(0f);
+            c.setTranslationY(U.dp(this, 14));
+            c.animate().alpha(1f).translationY(0).setDuration(260).setStartDelay(Math.min(i, 12) * 30L).start();
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        boolean o = Settings.canDrawOverlays(this);
+        String en = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+        boolean n = en != null && en.contains(getPackageName());
+        setPerm(dotO, subO, fixO, o, "Allowed", "Needed so the pill can draw over apps");
+        setPerm(dotN, subN, fixN, n, "Allowed", "Needed to read notifications and music");
+        U.island(this, false);
+    }
+
+    private void setPerm(View dot, TextView sub, TextView fix, boolean ok, String yes, String no) {
+        if (dot == null) return;
+        dot.setBackground(U.rr(ok ? 0xFF7BD88F : 0xFFFF6B6B, U.dp(this, 5)));
+        sub.setText(ok ? yes : no);
+        fix.setVisibility(ok ? View.GONE : View.VISIBLE);
+    }
+
+    private void topBar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        TextView back = U.tv(this, "\u2190", 24, U.TXT, false);
+        back.setGravity(Gravity.CENTER);
+        back.setBackground(U.ripple(0x33FFFFFF, null, U.dp(this, 22)));
+        back.setOnClickListener(v -> finish());
+        bar.addView(back, new LinearLayout.LayoutParams(U.dp(this, 44), U.dp(this, 44)));
+        TextView t = U.tv(this, "Settings", 28, U.TXT, false);
+        t.setPadding(U.dp(this, 12), 0, 0, 0);
+        bar.addView(t, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        lp.bottomMargin = U.dp(this, 8);
+        col.addView(bar, lp);
+    }
+
+    private void hero() {
+        LinearLayout h = new LinearLayout(this);
+        h.setOrientation(LinearLayout.VERTICAL);
+        h.setBackground(U.rr(U.alpha(acc, 0x2E), U.dp(this, 28)));
+        h.setPadding(U.dp(this, 22), U.dp(this, 20), U.dp(this, 22), U.dp(this, 20));
+        h.addView(U.tv(this, "LaunchLite", 24, U.TXT, true));
+        TextView sub = U.tv(this, "A light, fast launcher with a Dynamic Island that hugs your camera.", 14, 0xFFC4C6D0, false);
+        sub.setPadding(0, U.dp(this, 4), 0, U.dp(this, 14));
+        h.addView(sub);
+        TextView b = U.tv(this, "Set as default home", 14, U.onColor(acc), true);
+        b.setGravity(Gravity.CENTER);
+        b.setBackground(U.ripple(0x33FFFFFF, U.rr(acc, U.dp(this, 20)), U.dp(this, 20)));
+        b.setPadding(U.dp(this, 22), U.dp(this, 11), U.dp(this, 22), U.dp(this, 11));
+        b.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_HOME_SETTINGS));
+            } catch (Exception e) {
+                startActivity(new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS));
+            }
+        });
+        h.addView(b, new LinearLayout.LayoutParams(WRAP, WRAP));
+        col.addView(h, new LinearLayout.LayoutParams(MATCH, WRAP));
+    }
+
+    private void section(String t) {
+        TextView v = U.tv(this, t, 13, acc, true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        lp.topMargin = U.dp(this, 26);
+        lp.bottomMargin = U.dp(this, 8);
+        lp.leftMargin = U.dp(this, 10);
+        col.addView(v, lp);
+    }
+
+    private LinearLayout card() {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setBackground(U.rr(U.CARD, U.dp(this, 28)));
+        c.setClipToOutline(true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        lp.bottomMargin = U.dp(this, 10);
+        col.addView(c, lp);
+        return c;
+    }
+
+    private void divider(LinearLayout p) {
+        View d = new View(this);
+        d.setBackgroundColor(U.LINE);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, 1);
+        lp.leftMargin = U.dp(this, 20);
+        lp.rightMargin = U.dp(this, 20);
+        p.addView(d, lp);
+    }
+
+    private LinearLayout textBlock(String title, String summary) {
+        LinearLayout b = new LinearLayout(this);
+        b.setOrientation(LinearLayout.VERTICAL);
+        b.addView(U.tv(this, title, 16, U.TXT, false));
+        if (summary != null) {
+            TextView s = U.tv(this, summary, 13, U.SUB, false);
+            s.setPadding(0, U.dp(this, 2), 0, 0);
+            b.addView(s);
+        }
+        return b;
+    }
+
+    private LinearLayout row(LinearLayout parent) {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(U.dp(this, 20), U.dp(this, 14), U.dp(this, 20), U.dp(this, 14));
+        parent.addView(r, new LinearLayout.LayoutParams(MATCH, WRAP));
+        return r;
+    }
+
+    private void actionRow(LinearLayout parent, String title, String summary, View.OnClickListener l) {
+        LinearLayout r = row(parent);
+        r.setBackground(U.ripple(0x22FFFFFF, null, 0));
+        r.addView(textBlock(title, summary), new LinearLayout.LayoutParams(0, WRAP, 1f));
+        r.addView(U.tv(this, "\u203A", 24, U.SUB, false));
+        r.setOnClickListener(l);
+    }
+
+    private void permRow(LinearLayout parent, String title, View.OnClickListener fix, int which) {
+        LinearLayout r = row(parent);
+        View dot = new View(this);
+        LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(U.dp(this, 10), U.dp(this, 10));
+        dl.rightMargin = U.dp(this, 14);
+        r.addView(dot, dl);
+        LinearLayout tb = textBlock(title, "");
+        TextView sub = (TextView) tb.getChildAt(1);
+        r.addView(tb, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        TextView b = U.tv(this, "Allow", 14, U.onColor(acc), true);
+        b.setBackground(U.ripple(0x33FFFFFF, U.rr(acc, U.dp(this, 18)), U.dp(this, 18)));
+        b.setPadding(U.dp(this, 16), U.dp(this, 8), U.dp(this, 16), U.dp(this, 8));
+        b.setOnClickListener(fix);
+        r.addView(b);
+        if (which == 0) {
+            dotO = dot;
+            subO = sub;
+            fixO = b;
+        } else {
+            dotN = dot;
+            subN = sub;
+            fixN = b;
+        }
+    }
+
+    private ColorStateList csl(int on, int off) {
+        return new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{on, off});
+    }
+
+    private void toggle(LinearLayout parent, String title, String summary, final String key, boolean def) {
+        LinearLayout r = row(parent);
+        r.addView(textBlock(title, summary), new LinearLayout.LayoutParams(0, WRAP, 1f));
+        final Switch sw = new Switch(this);
+        sw.setThumbTintList(csl(U.onColor(acc), 0xFF9A9CA6));
+        sw.setTrackTintList(csl(acc, 0xFF3A3B41));
+        sw.setChecked(U.b(this, key, def));
+        sw.setOnCheckedChangeListener((CompoundButton b, boolean on) -> {
+            U.sp(this).edit().putBoolean(key, on).apply();
+            U.island(this, false);
+        });
+        r.addView(sw);
+        r.setBackground(U.ripple(0x22FFFFFF, null, 0));
+        r.setOnClickListener(v -> sw.toggle());
+    }
+
+    private void slider(LinearLayout parent, String title, final String key, int def, int max, final int offset, final String unit) {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.VERTICAL);
+        r.setPadding(U.dp(this, 20), U.dp(this, 14), U.dp(this, 20), U.dp(this, 8));
+        LinearLayout top = new LinearLayout(this);
+        top.addView(U.tv(this, title, 16, U.TXT, false), new LinearLayout.LayoutParams(0, WRAP, 1f));
+        final TextView val = U.tv(this, "", 14, acc, true);
+        top.addView(val);
+        r.addView(top);
+        SeekBar sb = new SeekBar(this);
+        sb.setMax(max);
+        sb.setProgressTintList(ColorStateList.valueOf(acc));
+        sb.setThumbTintList(ColorStateList.valueOf(acc));
+        sb.setProgressBackgroundTintList(ColorStateList.valueOf(0xFF3A3B41));
+        int cur = U.i(this, key, def);
+        sb.setProgress(cur);
+        val.setText((cur + offset) + unit);
+        sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar s, int p, boolean user) {
+                val.setText((p + offset) + unit);
+                if (!user) return;
+                U.sp(SettingsActivity.this).edit().putInt(key, p).apply();
+                U.island(SettingsActivity.this, false);
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar s) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar s) {
+                if (key.startsWith("island")) U.island(SettingsActivity.this, true);
+            }
+        });
+        r.addView(sb, new LinearLayout.LayoutParams(MATCH, WRAP));
+        parent.addView(r, new LinearLayout.LayoutParams(MATCH, WRAP));
+    }
+
+    private void segmented(LinearLayout parent, String title, final String key, final String[] opts, int def) {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.VERTICAL);
+        r.setPadding(U.dp(this, 20), U.dp(this, 14), U.dp(this, 20), U.dp(this, 16));
+        r.addView(U.tv(this, title, 16, U.TXT, false));
+        final LinearLayout seg = new LinearLayout(this);
+        GradientDrawable outline = U.rr(0, U.dp(this, 20));
+        outline.setStroke(U.dp(this, 1), 0xFF4A4B52);
+        seg.setBackground(outline);
+        seg.setPadding(U.dp(this, 3), U.dp(this, 3), U.dp(this, 3), U.dp(this, 3));
+        final TextView[] tvs = new TextView[opts.length];
+        final int[] cur = {U.i(this, key, def)};
+        for (int i = 0; i < opts.length; i++) {
+            final int idx = i;
+            TextView t = U.tv(this, opts[i], 13, U.TXT, false);
+            t.setGravity(Gravity.CENTER);
+            t.setSingleLine(true);
+            tvs[i] = t;
+            t.setOnClickListener(v -> {
+                cur[0] = idx;
+                U.sp(this).edit().putInt(key, idx).apply();
+                U.island(this, key.startsWith("island"));
+                paintSeg(tvs, opts, cur[0]);
+            });
+            seg.addView(t, new LinearLayout.LayoutParams(0, U.dp(this, 36), 1f));
+        }
+        paintSeg(tvs, opts, cur[0]);
+        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(MATCH, WRAP);
+        sl.topMargin = U.dp(this, 10);
+        r.addView(seg, sl);
+        parent.addView(r, new LinearLayout.LayoutParams(MATCH, WRAP));
+    }
+
+    private void paintSeg(TextView[] tvs, String[] opts, int sel) {
+        for (int i = 0; i < tvs.length; i++) {
+            boolean on = i == sel;
+            tvs[i].setText(on ? "\u2713 " + opts[i] : opts[i]);
+            tvs[i].setTextColor(on ? U.TXT : U.SUB);
+            tvs[i].setBackground(on ? U.rr(U.alpha(acc, 0x40), U.dp(this, 17)) : null);
+        }
+    }
+
+    private void swatches(LinearLayout parent) {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER);
+        r.setPadding(U.dp(this, 12), U.dp(this, 18), U.dp(this, 12), U.dp(this, 18));
+#--- end of part5 ---

@@ -1,0 +1,404 @@
+else if (s.equals("Remove")) unpin(where, a.pkg);
+            else if (s.equals("App info")) {
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + a.pkg)));
+            } else if (s.equals("Uninstall")) {
+                startActivity(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + a.pkg)));
+            }
+        });
+    }
+
+    private void showMenu() {
+        final String[] arr = {"Wallpaper", "Settings & Dynamic Island"};
+        Sheet.show(this, "LaunchLite", arr, w -> {
+            if (w == 0) startActivity(new Intent(this, WallpaperActivity.class));
+            else startActivity(new Intent(this, SettingsActivity.class));
+        });
+    }
+
+    private boolean overIcon(MotionEvent e) {
+        int[] loc = new int[2];
+        homeGrid.getLocationOnScreen(loc);
+        int p = homeGrid.pointToPosition((int) (e.getRawX() - loc[0]), (int) (e.getRawY() - loc[1]));
+        if (p != GridView.INVALID_POSITION) return true;
+        dock.getLocationOnScreen(loc);
+        Rect r = new Rect(loc[0], loc[1], loc[0] + dock.getWidth(), loc[1] + dock.getHeight());
+        return r.contains((int) e.getRawX(), (int) e.getRawY());
+    }
+
+    private void expandPanel() {
+        try {
+            Object sbm = getSystemService("statusbar");
+            Class.forName("android.app.StatusBarManager").getMethod("expandNotificationsPanel").invoke(sbm);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void hideKeyboard() {
+        InputMethodManager im = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (im != null) im.hideSoftInputFromWindow(search.getWindowToken(), 0);
+    }
+
+    private void setOpen(float v) {
+        openness = v;
+        drawer.setTranslationY((1f - v) * root.getHeight());
+        home.setAlpha(1f - v);
+        float s = 1f - 0.06f * v;
+        home.setScaleX(s);
+        home.setScaleY(s);
+    }
+
+    private void animateOpen(final float to, final Runnable end) {
+        if (da != null) da.cancel();
+        da = ValueAnimator.ofFloat(openness, to);
+        da.setDuration((long) (260 * Math.abs(to - openness)) + 90);
+        da.setInterpolator(new DecelerateInterpolator(1.4f));
+        da.addUpdateListener(a -> setOpen((Float) a.getAnimatedValue()));
+        da.addListener(new AnimatorListenerAdapter() {
+            boolean cancelled;
+
+            @Override
+            public void onAnimationCancel(Animator a) {
+                cancelled = true;
+            }
+
+            @Override
+            public void onAnimationEnd(Animator a) {
+                if (!cancelled && end != null) end.run();
+            }
+        });
+        da.start();
+    }
+
+    private void openDrawer(boolean focus) {
+        if (drawerOpen) return;
+        drawerOpen = true;
+        setOpen(openness);
+        drawer.setVisibility(View.VISIBLE);
+        animateOpen(1f, null);
+        if (focus) {
+            search.requestFocus();
+            InputMethodManager im = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (im != null) im.showSoftInput(search, 0);
+        }
+    }
+
+    private void closeDrawer() {
+        if (!drawerOpen) return;
+        drawerOpen = false;
+        hideKeyboard();
+        search.setText("");
+        animateOpen(0f, () -> {
+            if (!drawerOpen) drawer.setVisibility(View.GONE);
+        });
+    }
+
+    private class IconAdapter extends BaseAdapter {
+        final List<AppItem> items;
+        boolean labels;
+
+        IconAdapter(List<AppItem> l, boolean lab) {
+            items = l;
+            labels = lab;
+        }
+
+        @Override
+        public int getCount() {
+            return items.size();
+        }
+
+        @Override
+        public Object getItem(int i) {
+            return items.get(i);
+        }
+
+        @Override
+        public long getItemId(int i) {
+            return i;
+        }
+
+        @Override
+        public View getView(int pos, View v, ViewGroup parent) {
+            int px = U.iconPx(HomeActivity.this);
+            if (v == null) {
+                LinearLayout box = new LinearLayout(HomeActivity.this);
+                box.setOrientation(LinearLayout.VERTICAL);
+                box.setGravity(Gravity.CENTER_HORIZONTAL);
+                box.setPadding(0, U.dp(HomeActivity.this, 6), 0, U.dp(HomeActivity.this, 6));
+                ImageView iv = new ImageView(HomeActivity.this);
+                iv.setId(1);
+                box.addView(iv, new LinearLayout.LayoutParams(px, px));
+                TextView tv = U.tv(HomeActivity.this, "", 11, Color.WHITE, false);
+                tv.setId(2);
+                tv.setSingleLine(true);
+                tv.setEllipsize(TextUtils.TruncateAt.END);
+                tv.setGravity(Gravity.CENTER);
+                tv.setShadowLayer(4, 0, 1, 0x99000000);
+                LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(MATCH, WRAP);
+                tl.topMargin = U.dp(HomeActivity.this, 4);
+                box.addView(tv, tl);
+                v = box;
+            }
+            AppItem a = items.get(pos);
+            ImageView iv = (ImageView) v.findViewById(1);
+            ViewGroup.LayoutParams lp = iv.getLayoutParams();
+            if (lp.width != px) {
+                lp.width = px;
+                lp.height = px;
+                iv.setLayoutParams(lp);
+            }
+            iv.setImageDrawable(Apps.icon(HomeActivity.this, a, U.shape(HomeActivity.this), px));
+            TextView t = (TextView) v.findViewById(2);
+            t.setText(a.label);
+            t.setVisibility(labels ? View.VISIBLE : View.GONE);
+            return v;
+        }
+    }
+}
+'''
+F['app/src/main/java/com/launchlite/l66/IslandService.java'] = r'''
+package com.launchlite.l66;
+
+import android.app.Notification;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.graphics.Bitmap;
+import android.graphics.PixelFormat;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.Icon;
+import android.media.MediaMetadata;
+import android.media.session.MediaController;
+import android.media.session.MediaSessionManager;
+import android.os.BatteryManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.service.notification.NotificationListenerService;
+import android.service.notification.StatusBarNotification;
+import android.view.Gravity;
+import android.view.WindowManager;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+public class IslandService extends NotificationListenerService {
+    private static final int F_BASE = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+            | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+            | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
+    private static final int F_IDLE = F_BASE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+
+    private WindowManager wm;
+    private IslandView iv;
+    private WindowManager.LayoutParams lp;
+    private final Handler h = new Handler(Looper.getMainLooper());
+    private int cw, ch, ew, eh;
+    private boolean expanded;
+    private String lastTrack = "";
+    private String lastSig = "";
+    private MediaSessionManager msm;
+    private final List<MediaController> watched = new ArrayList<>();
+
+    private final Runnable hideR = new Runnable() {
+        @Override
+        public void run() {
+            collapse();
+        }
+    };
+
+    private final BroadcastReceiver rx = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            String a = i.getAction();
+            if (U.REFRESH.equals(a)) {
+                build();
+                if (i.getBooleanExtra("demo", false)) {
+                    show(null, "\u2726", "Dynamic Island", "Fits your cut-out", null, dur());
+                }
+            } else if (Intent.ACTION_POWER_CONNECTED.equals(a)) {
+                onPlug();
+            }
+        }
+    };
+
+    private final MediaController.Callback cb = new MediaController.Callback() {
+        @Override
+        public void onMetadataChanged(MediaMetadata m) {
+            music(m);
+        }
+    };
+
+    private final MediaSessionManager.OnActiveSessionsChangedListener sl =
+            new MediaSessionManager.OnActiveSessionsChangedListener() {
+                @Override
+                public void onActiveSessionsChanged(List<MediaController> l) {
+                    watch(l);
+                }
+            };
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
+        IntentFilter f = new IntentFilter(U.REFRESH);
+        f.addAction(Intent.ACTION_POWER_CONNECTED);
+        registerReceiver(rx, f);
+        build();
+    }
+
+    @Override
+    public void onListenerConnected() {
+        if (iv == null) build();
+    }
+
+    @Override
+    public void onDestroy() {
+        teardown();
+        try {
+            unregisterReceiver(rx);
+        } catch (Exception ignored) {
+        }
+        super.onDestroy();
+    }
+
+    private void calc() {
+        int dw = getResources().getDisplayMetrics().widthPixels;
+        int nW = U.i(this, "notchW", U.dp(this, 30));
+        int nH = U.i(this, "notchH", U.dp(this, 24));
+        cw = nW + U.dp(this, 12) + U.dp(this, U.i(this, "islandW", 20) - 20);
+        ch = nH + U.dp(this, 4) + U.dp(this, U.i(this, "islandH", 10) - 10);
+        ew = Math.min(dw - U.dp(this, 20), U.dp(this, 340));
+        int sz = U.i(this, "islandSize", 1);
+        eh = U.dp(this, sz == 0 ? 56 : (sz == 2 ? 84 : 68));
+    }
+
+    private String sig() {
+        StringBuilder sb = new StringBuilder();
+        sb.append(Settings.canDrawOverlays(this));
+        Map<String, ?> all = new TreeMap<String, Object>(U.sp(this).getAll());
+        for (Map.Entry<String, ?> en : all.entrySet()) {
+            String k = en.getKey();
+            if (k.startsWith("island") || k.startsWith("notch") || k.equals("accent")) {
+                sb.append(k).append('=').append(en.getValue()).append(';');
+            }
+        }
+        return sb.toString();
+    }
+
+    private int pillColor() {
+        int c = U.i(this, "islandColor", 0);
+        if (c == 1) return 0xFF0B1020;
+        if (c == 2) return U.darken(U.accent(this), 0.45f);
+        return 0xFF000000;
+    }
+
+    private long dur() {
+        return (2 + U.i(this, "islandTime", 2)) * 1000L;
+    }
+
+    private void build() {
+        String sg = sig();
+        if (iv != null && sg.equals(lastSig)) return;
+        lastSig = sg;
+        teardown();
+        if (!U.b(this, "island", true) || !Settings.canDrawOverlays(this)) return;
+        calc();
+        iv = new IslandView(this);
+        iv.setSizes(cw, ch, ew, eh);
+        iv.setStyle(pillColor(), U.accent(this), 8 + U.i(this, "islandRound", 16),
+                U.b(this, "islandGlow", false), U.b(this, "islandIdle", true), U.i(this, "islandAnim", 0));
+        iv.dismiss = new Runnable() {
+            @Override
+            public void run() {
+                h.removeCallbacks(hideR);
+                collapse();
+            }
+        };
+        iv.tap = new Runnable() {
+            @Override
+            public void run() {
+                PendingIntent p = iv == null ? null : iv.pi;
+                if (p != null) {
+                    try {
+                        p.send();
+                    } catch (Exception ignored) {
+                    }
+                }
+                h.removeCallbacks(hideR);
+                collapse();
+            }
+        };
+        lp = new WindowManager.LayoutParams(cw, ch,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, F_IDLE, PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        lp.y = U.dp(this, U.i(this, "islandY", 10) - 10);
+        if (Build.VERSION.SDK_INT >= 30) {
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+        } else if (Build.VERSION.SDK_INT >= 28) {
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        }
+        lp.setTitle("LaunchLiteIsland");
+        try {
+            wm.addView(iv, lp);
+        } catch (Exception e) {
+            iv = null;
+            return;
+        }
+        expanded = false;
+        hookMedia();
+    }
+
+    private void teardown() {
+        h.removeCallbacks(hideR);
+        if (iv != null) {
+            try {
+                wm.removeView(iv);
+            } catch (Exception ignored) {
+            }
+            iv = null;
+        }
+        expanded = false;
+        if (msm != null) {
+            try {
+                msm.removeOnActiveSessionsChangedListener(sl);
+            } catch (Exception ignored) {
+            }
+        }
+        watch(null);
+    }
+
+    private void applySize(boolean exp) {
+        if (iv == null || lp == null) return;
+        iv.setSizes(cw, ch, ew, eh);
+        lp.width = exp ? ew : cw;
+        lp.height = exp ? eh : ch;
+        lp.flags = exp ? F_BASE : F_IDLE;
+        try {
+            wm.updateViewLayout(iv, lp);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void show(Drawable d, String glyph, String t1, String t2, PendingIntent pi, long ms) {
+        if (iv == null) return;
+        h.removeCallbacks(hideR);
+        iv.setContent(d, glyph, t1, t2, pi);
+        if (!expanded) {
+            expanded = true;
+            applySize(true);
+        }
+        iv.animateTo(1f, null);
+        h.postDelayed(hideR, ms);
+    }
+
+    private void collapse() {
+        if (iv == null || !expanded) return;
+#--- end of part3 ---

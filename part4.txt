@@ -1,0 +1,373 @@
+iv.animateTo(0f, new Runnable() {
+            @Override
+            public void run() {
+                expanded = false;
+                applySize(false);
+            }
+        });
+    }
+
+    private void onPlug() {
+        if (!U.b(this, "islandCharge", true)) return;
+        Intent b = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        int pct = -1;
+        if (b != null) {
+            int lv = b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+            int sc = b.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+            if (lv >= 0 && sc > 0) pct = lv * 100 / sc;
+        }
+        show(null, "\u26A1", "Charging", pct >= 0 ? pct + "%" : "", null, Math.min(dur(), 4000L));
+    }
+
+    @Override
+    public void onNotificationPosted(StatusBarNotification sbn) {
+        if (iv == null || !U.b(this, "islandNotif", true)) return;
+        final Notification n = sbn.getNotification();
+        if ((n.flags & (Notification.FLAG_ONGOING_EVENT | Notification.FLAG_GROUP_SUMMARY)) != 0) return;
+        if (sbn.getPackageName().equals(getPackageName())) return;
+        Bundle e = n.extras;
+        if (e == null) return;
+        CharSequence t = e.getCharSequence(Notification.EXTRA_TITLE);
+        CharSequence x = e.getCharSequence(Notification.EXTRA_TEXT);
+        if (t == null && x == null) return;
+        Drawable d = null;
+        try {
+            Icon ic = n.getSmallIcon();
+            if (ic != null) d = ic.loadDrawable(this);
+        } catch (Exception ignored) {
+        }
+        final Drawable fd = d;
+        final String s1 = t == null ? "" : t.toString();
+        final String s2 = x == null ? "" : x.toString();
+        h.post(new Runnable() {
+            @Override
+            public void run() {
+                show(fd, "!", s1, U.b(IslandService.this, "islandBody", true) ? s2 : "", n.contentIntent, dur());
+            }
+        });
+    }
+
+    private void hookMedia() {
+        if (!U.b(this, "islandMusic", true)) return;
+        try {
+            msm = (MediaSessionManager) getSystemService(Context.MEDIA_SESSION_SERVICE);
+            ComponentName cn = new ComponentName(this, IslandService.class);
+            msm.addOnActiveSessionsChangedListener(sl, cn);
+            watch(msm.getActiveSessions(cn));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void watch(List<MediaController> l) {
+        for (MediaController c : watched) {
+            try {
+                c.unregisterCallback(cb);
+            } catch (Throwable ignored) {
+            }
+        }
+        watched.clear();
+        if (l == null) return;
+        for (MediaController c : l) {
+            try {
+                c.registerCallback(cb, h);
+                watched.add(c);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private void music(MediaMetadata m) {
+        if (m == null || iv == null || !U.b(this, "islandMusic", true)) return;
+        String title = m.getString(MediaMetadata.METADATA_KEY_TITLE);
+        String artist = m.getString(MediaMetadata.METADATA_KEY_ARTIST);
+        if (title == null) return;
+        String key = title + "|" + artist;
+        if (key.equals(lastTrack)) return;
+        lastTrack = key;
+        Drawable d = null;
+        Bitmap art = m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
+        if (art != null) d = new BitmapDrawable(getResources(), art);
+        show(d, "\u266A", title, artist == null ? "" : artist, null, Math.min(dur(), 4500L));
+    }
+}
+'''
+F['app/src/main/java/com/launchlite/l66/IslandView.java'] = r'''
+package com.launchlite.l66;
+
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.TimeInterpolator;
+import android.animation.ValueAnimator;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
+import android.text.TextPaint;
+import android.text.TextUtils;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.animation.DecelerateInterpolator;
+import android.view.animation.OvershootInterpolator;
+import android.view.animation.PathInterpolator;
+
+final class IslandView extends View {
+    float p = 0f;
+    int cw = 60, ch = 40, ew = 300, eh = 60;
+    Drawable icon;
+    String glyph = "";
+    String t1 = "";
+    String t2 = "";
+    PendingIntent pi;
+    Runnable tap;
+    Runnable dismiss;
+
+    int color = Color.BLACK;
+    int accent = 0xFF4F8CFF;
+    float radiusDp = 24f;
+    boolean glow = false;
+    boolean idleVisible = true;
+    int animMode = 0;
+
+    private final TextPaint tp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint sp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint gp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private ValueAnimator anim;
+    private final float d;
+    private float downY;
+
+    IslandView(Context c) {
+        super(c);
+        d = c.getResources().getDisplayMetrics().density;
+        tp.setColor(Color.WHITE);
+        tp.setTextSize(14 * d);
+        tp.setTypeface(Typeface.DEFAULT_BOLD);
+        sp.setColor(0xFFB5B5BD);
+        sp.setTextSize(12 * d);
+        gp.setColor(Color.WHITE);
+        gp.setTextSize(16 * d);
+        gp.setTextAlign(Paint.Align.CENTER);
+        ring.setStyle(Paint.Style.STROKE);
+        ring.setStrokeWidth(1.6f * d);
+    }
+
+    void setSizes(int cw, int ch, int ew, int eh) {
+        this.cw = cw;
+        this.ch = ch;
+        this.ew = ew;
+        this.eh = eh;
+        invalidate();
+    }
+
+    void setStyle(int color, int accent, float radiusDp, boolean glow, boolean idleVisible, int animMode) {
+        this.color = color;
+        this.accent = accent;
+        this.radiusDp = radiusDp;
+        this.glow = glow;
+        this.idleVisible = idleVisible;
+        this.animMode = animMode;
+        invalidate();
+    }
+
+    void setContent(Drawable icon, String glyph, String t1, String t2, PendingIntent pi) {
+        this.icon = icon;
+        this.glyph = glyph == null ? "" : glyph;
+        this.t1 = t1 == null ? "" : t1;
+        this.t2 = t2 == null ? "" : t2;
+        this.pi = pi;
+        invalidate();
+    }
+
+    void animateTo(float target, final Runnable end) {
+        if (anim != null) anim.cancel();
+        anim = ValueAnimator.ofFloat(p, target);
+        boolean grow = target > p;
+        TimeInterpolator ti;
+        long dur;
+        if (animMode == 1) {
+            ti = new DecelerateInterpolator(1.6f);
+            dur = grow ? 340 : 280;
+        } else if (animMode == 2) {
+            ti = new PathInterpolator(0.2f, 0f, 0f, 1f);
+            dur = grow ? 220 : 170;
+        } else {
+            ti = grow ? new OvershootInterpolator(0.9f) : new DecelerateInterpolator();
+            dur = grow ? 400 : 260;
+        }
+        anim.setDuration(dur);
+        anim.setInterpolator(ti);
+        anim.addUpdateListener(a -> {
+            p = (Float) a.getAnimatedValue();
+            invalidate();
+        });
+        anim.addListener(new AnimatorListenerAdapter() {
+            boolean cancelled;
+
+            @Override
+            public void onAnimationCancel(Animator a) {
+                cancelled = true;
+            }
+
+            @Override
+            public void onAnimationEnd(Animator a) {
+                if (!cancelled && end != null) end.run();
+            }
+        });
+        anim.start();
+    }
+
+    @Override
+    protected void onDraw(Canvas c) {
+        if (!idleVisible && p < 0.02f) return;
+        float w = Math.min(getWidth(), cw + (ew - cw) * p);
+        float h = Math.min(getHeight(), ch + (eh - ch) * p);
+        float l = (getWidth() - w) / 2f;
+        float r = Math.min(h / 2f, ch / 2f + (radiusDp * d - ch / 2f) * p);
+        bg.setColor(color);
+        c.drawRoundRect(l, 0, l + w, h, r, r, bg);
+        if (glow && p > 0.1f) {
+            ring.setColor(accent);
+            ring.setAlpha((int) (200 * Math.min(1f, p)));
+            float in = ring.getStrokeWidth() / 2f;
+            c.drawRoundRect(l + in, in, l + w - in, h - in, r, r, ring);
+        }
+        if (p > 0.5f) {
+            int a = (int) (255 * Math.min(1f, (p - 0.5f) / 0.4f));
+            float cy = h / 2f;
+            float cx = l + 14 * d + 18 * d;
+            dot.setColor(glow ? U.alpha(accent, 70) : 0xFF2C2C2E);
+            dot.setAlpha(Math.min(a, glow ? 70 : 255));
+            c.drawCircle(cx, cy, 18 * d, dot);
+            if (icon != null) {
+                icon.setBounds((int) (cx - 12 * d), (int) (cy - 12 * d), (int) (cx + 12 * d), (int) (cy + 12 * d));
+                icon.setAlpha(a);
+                icon.draw(c);
+            } else {
+                gp.setAlpha(a);
+                c.drawText(glyph, cx, cy + 6 * d, gp);
+            }
+            float tx = l + 14 * d + 36 * d + 12 * d;
+            float avail = l + w - 14 * d - tx;
+            tp.setAlpha(a);
+            sp.setAlpha(a);
+            boolean two = t2.length() > 0;
+            c.drawText(TextUtils.ellipsize(t1, tp, avail, TextUtils.TruncateAt.END).toString(), tx, two ? cy - 2 * d : cy + 5 * d, tp);
+            if (two) {
+                c.drawText(TextUtils.ellipsize(t2, sp, avail, TextUtils.TruncateAt.END).toString(), tx, cy + 15 * d, sp);
+            }
+        }
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent e) {
+        int a = e.getAction();
+        if (a == MotionEvent.ACTION_DOWN) {
+            downY = e.getY();
+        } else if (a == MotionEvent.ACTION_UP && p > 0.8f) {
+            if (e.getY() - downY < -18 * d && dismiss != null) dismiss.run();
+            else if (Math.abs(e.getY() - downY) < 12 * d && tap != null) tap.run();
+        }
+        return true;
+    }
+}
+'''
+F['app/src/main/java/com/launchlite/l66/SettingsActivity.java'] = r'''
+package com.launchlite.l66;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.CompoundButton;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.ArrayList;
+import java.util.List;
+
+public class SettingsActivity extends Activity {
+    private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
+    private static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
+    private static final int[] SWATCHES = {0xFF4F8CFF, 0xFFB69DF8, 0xFF4DD0C4, 0xFF7BD88F, 0xFFFFB86B, 0xFFFF8FB1, 0xFFFF6B6B};
+
+    private LinearLayout col;
+    private int acc;
+    private View dotO, dotN;
+    private TextView subO, subN, fixO, fixN;
+
+    @Override
+    protected void onCreate(Bundle s) {
+        super.onCreate(s);
+        acc = U.accent(this);
+        getWindow().setStatusBarColor(U.BG);
+        getWindow().setNavigationBarColor(U.BG);
+        ScrollView sv = new ScrollView(this);
+        sv.setBackgroundColor(U.BG);
+        sv.setVerticalScrollBarEnabled(false);
+        col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        int pad = U.dp(this, 16);
+        col.setPadding(pad, U.dp(this, 8), pad, U.dp(this, 40));
+        sv.addView(col);
+        setContentView(sv);
+
+        topBar();
+        hero();
+
+        section("Dynamic Island");
+        LinearLayout c1 = card();
+        permRow(c1, "Display over other apps", v -> startActivity(new Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))), 0);
+        divider(c1);
+        permRow(c1, "Notification access", v -> startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)), 1);
+        divider(c1);
+        actionRow(c1, "Notification switch greyed out?", "App info, 3-dot menu, Allow restricted settings", v -> startActivity(new Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))));
+        LinearLayout c2 = card();
+        toggle(c2, "Dynamic Island", "Show the pill around your camera cut-out", "island", true);
+        divider(c2);
+        toggle(c2, "Notifications", "Expand for new messages and alerts", "islandNotif", true);
+        divider(c2);
+        toggle(c2, "Message preview", "Show the text under the title", "islandBody", true);
+        divider(c2);
+        toggle(c2, "Music", "Show the track when it changes", "islandMusic", true);
+        divider(c2);
+        toggle(c2, "Charging", "Show battery level when plugged in", "islandCharge", true);
+        divider(c2);
+        toggle(c2, "Always show pill", "Off hides it until something happens", "islandIdle", true);
+
+        section("Island style");
+        LinearLayout c3 = card();
+        segmented(c3, "Colour", "islandColor", new String[]{"Black", "Midnight", "Accent"}, 0);
+        divider(c3);
+        segmented(c3, "Size", "islandSize", new String[]{"Compact", "Regular", "Large"}, 1);
+        divider(c3);
+        segmented(c3, "Animation", "islandAnim", new String[]{"Bouncy", "Smooth", "Snappy"}, 0);
+        divider(c3);
+        slider(c3, "Corner roundness", "islandRound", 16, 24, 8, "dp");
+        divider(c3);
+        slider(c3, "Show for", "islandTime", 2, 6, 2, "s");
+        divider(c3);
+        toggle(c3, "Accent glow", "Thin accent outline while expanded", "islandGlow", false);
+
+        section("Fit to your cut-out");
+        LinearLayout c4 = card();
+        slider(c4, "Width", "islandW", 20, 60, -20, "dp");
+#--- end of part4 ---

@@ -1,0 +1,386 @@
+import os, base64
+F = {}
+F['app/build.gradle'] = r'''
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.launchlite.l66'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.launchlite.l66'
+        minSdk 26
+        targetSdk 33
+        versionCode 1
+        versionName '1.0'
+    }
+    signingConfigs {
+        fixed {
+            storeFile file('launchlite.jks')
+            storePassword 'launchlite'
+            keyAlias 'launchlite'
+            keyPassword 'launchlite'
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.fixed
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+}
+'''
+F['build.gradle'] = r'''
+plugins { id 'com.android.application' version '8.5.2' apply false }
+'''
+F['gradle.properties'] = r'''
+org.gradle.jvmargs=-Xmx2g
+android.nonTransitiveRClass=true
+'''
+F['settings.gradle'] = r'''
+pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+rootProject.name = "LaunchLite"
+include ':app'
+'''
+F['app/src/main/AndroidManifest.xml'] = r'''
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+
+    <application
+        android:allowBackup="true"
+        android:icon="@drawable/ic_launcher"
+        android:label="LaunchLite L66"
+        android:theme="@style/AppTheme">
+
+        <activity
+            android:name=".HomeActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:stateNotNeeded="true"
+            android:resumeWhilePausing="true"
+            android:screenOrientation="portrait"
+            android:theme="@style/HomeTheme"
+            android:windowSoftInputMode="adjustPan"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode|screenLayout|smallestScreenSize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity android:name=".WallpaperActivity" android:exported="false" android:screenOrientation="portrait" />
+        <activity android:name=".SettingsActivity" android:exported="false" android:screenOrientation="portrait" />
+
+        <service
+            android:name=".IslandService"
+            android:exported="true"
+            android:label="LaunchLite Island"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>
+'''
+F['app/src/main/java/com/launchlite/l66/Apps.java'] = r'''
+package com.launchlite.l66;
+
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
+import android.graphics.RectF;
+import android.graphics.drawable.AdaptiveIconDrawable;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
+import android.net.Uri;
+import android.provider.MediaStore;
+import android.widget.Toast;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+final class AppItem {
+    String pkg;
+    String label;
+    ComponentName cn;
+    Drawable icon;
+    Drawable shaped;
+    String key = "";
+}
+
+final class Apps {
+    static List<AppItem> load(Context c) {
+        PackageManager pm = c.getPackageManager();
+        Intent q = new Intent(Intent.ACTION_MAIN);
+        q.addCategory(Intent.CATEGORY_LAUNCHER);
+        List<ResolveInfo> list = pm.queryIntentActivities(q, 0);
+        List<AppItem> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (ResolveInfo r : list) {
+            String p = r.activityInfo.packageName;
+            if (p.equals(c.getPackageName())) continue;
+            if (!seen.add(p)) continue;
+            AppItem a = new AppItem();
+            a.pkg = p;
+            a.label = String.valueOf(r.loadLabel(pm));
+            a.cn = new ComponentName(p, r.activityInfo.name);
+            a.icon = r.loadIcon(pm);
+            out.add(a);
+        }
+        Collections.sort(out, (x, y) -> x.label.compareToIgnoreCase(y.label));
+        return out;
+    }
+
+    static void launch(Context c, AppItem a) {
+        Intent i = new Intent(Intent.ACTION_MAIN);
+        i.addCategory(Intent.CATEGORY_LAUNCHER);
+        i.setComponent(a.cn);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+        try {
+            c.startActivity(i);
+        } catch (Exception e) {
+            Toast.makeText(c, "Can't open " + a.label, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    static Drawable icon(Context c, AppItem a, int shape, int px) {
+        String k = shape + ":" + px;
+        if (a.shaped == null || !k.equals(a.key)) {
+            a.shaped = makeShape(c, a.icon, shape, px);
+            a.key = k;
+        }
+        Drawable.ConstantState cs = a.shaped.getConstantState();
+        return cs != null ? cs.newDrawable() : a.shaped;
+    }
+
+    private static Drawable makeShape(Context c, Drawable src, int shape, int px) {
+        if (shape == 0 || px < 8) return src;
+        Bitmap layer = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
+        Canvas lc = new Canvas(layer);
+        if (src instanceof AdaptiveIconDrawable) {
+            AdaptiveIconDrawable ad = (AdaptiveIconDrawable) src;
+            int o = (int) (px * 0.25f);
+            Drawable bg = ad.getBackground();
+            Drawable fg = ad.getForeground();
+            if (bg != null) {
+                bg.setBounds(-o, -o, px + o, px + o);
+                bg.draw(lc);
+            }
+            if (fg != null) {
+                fg.setBounds(-o, -o, px + o, px + o);
+                fg.draw(lc);
+            }
+        } else {
+            lc.drawColor(0xFF2A2B30);
+            int in = (int) (px * 0.14f);
+            src.setBounds(in, in, px - in, px - in);
+            src.draw(lc);
+        }
+        Path path = new Path();
+        RectF r = new RectF(0, 0, px, px);
+        if (shape == 1) {
+            path.addOval(r, Path.Direction.CW);
+        } else {
+            float rad = px * (shape == 2 ? 0.36f : 0.2f);
+            path.addRoundRect(r, rad, rad, Path.Direction.CW);
+        }
+        Bitmap out = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
+        Canvas oc = new Canvas(out);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        oc.drawPath(path, p);
+        p.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC_IN));
+        oc.drawBitmap(layer, 0, 0, p);
+        layer.recycle();
+        return new BitmapDrawable(c.getResources(), out);
+    }
+
+    static String resolve(PackageManager pm, Intent i) {
+        ResolveInfo r = pm.resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY);
+        if (r == null || r.activityInfo == null) return null;
+        String p = r.activityInfo.packageName;
+        return "android".equals(p) ? null : p;
+    }
+
+    static List<String> defaultDock(Context c) {
+        PackageManager pm = c.getPackageManager();
+        Intent[] tries = new Intent[]{
+                new Intent(Intent.ACTION_DIAL, Uri.parse("tel:")),
+                Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MESSAGING),
+                Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER),
+                new Intent(MediaStore.ACTION_IMAGE_CAPTURE)
+        };
+        List<String> out = new ArrayList<>();
+        for (Intent t : tries) {
+            try {
+                String p = resolve(pm, t);
+                if (p != null && !out.contains(p)) out.add(p);
+            } catch (Exception ignored) {
+            }
+        }
+        return out;
+    }
+
+    static List<String> list(Context c, String key) {
+        String s = U.sp(c).getString(key, "");
+        List<String> l = new ArrayList<>();
+        if (s != null && !s.isEmpty()) {
+            for (String x : s.split(",")) if (!x.isEmpty()) l.add(x);
+        }
+        return l;
+    }
+
+    static void save(Context c, String key, List<String> l) {
+        U.sp(c).edit().putString(key, String.join(",", l)).apply();
+    }
+}
+'''
+F['app/src/main/java/com/launchlite/l66/HomeActivity.java'] = r'''
+package com.launchlite.l66;
+
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
+import android.app.Activity;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.graphics.Color;
+import android.graphics.Rect;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.text.Editable;
+import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.view.DisplayCutout;
+import android.view.GestureDetector;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.VelocityTracker;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.animation.DecelerateInterpolator;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.BaseAdapter;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.GridView;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextClock;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.ArrayList;
+import java.util.List;
+
+public class HomeActivity extends Activity {
+    private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
+    private static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
+
+    private FrameLayout root;
+    private LinearLayout home, dock, drawer;
+    private GridView homeGrid, drawerGrid;
+    private EditText search;
+    private TextClock time, date;
+    private TextView pill, hint;
+    private final List<AppItem> all = new ArrayList<>();
+    private final List<AppItem> shown = new ArrayList<>();
+    private final List<AppItem> homeItems = new ArrayList<>();
+    private IconAdapter homeAd, drawerAd;
+    private boolean drawerOpen, loaded, dragging;
+    private float openness = 0f;
+    private ValueAnimator da;
+    private GestureDetector gd;
+    private VelocityTracker vt;
+    private float dragY0, dragX0, dragBase;
+
+    private final BroadcastReceiver pkgRx = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            reload();
+        }
+    };
+
+    @Override
+    protected void onCreate(Bundle s) {
+        super.onCreate(s);
+        root = new FrameLayout(this);
+        setContentView(root);
+        root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        buildHome();
+        buildDrawer();
+        root.setOnApplyWindowInsetsListener((v, ins) -> {
+            int t = ins.getSystemWindowInsetTop();
+            int b = ins.getSystemWindowInsetBottom();
+            home.setPadding(0, t, 0, b);
+            drawer.setPadding(0, t, 0, b);
+            return ins;
+        });
+        gd = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
+            @Override
+            public boolean onFling(MotionEvent a, MotionEvent b, float vx, float vy) {
+                if (a == null || b == null) return false;
+                float dy = b.getY() - a.getY();
+                float dx = b.getX() - a.getX();
+                if (Math.abs(dy) > U.dp(HomeActivity.this, 90) && Math.abs(dy) > Math.abs(dx) * 1.5f) {
+                    if (dy < 0) {
+                        openDrawer(false);
+                    } else if (U.i(HomeActivity.this, "swipeDown", 0) == 1) {
+                        openDrawer(true);
+                    } else {
+                        expandPanel();
+                    }
+                    return true;
+                }
+                return false;
+            }
+
+            @Override
+            public void onLongPress(MotionEvent e) {
+                if (!drawerOpen && !overIcon(e)) showMenu();
+            }
+        });
+        IntentFilter f = new IntentFilter();
+        f.addAction(Intent.ACTION_PACKAGE_ADDED);
+        f.addAction(Intent.ACTION_PACKAGE_REMOVED);
+        f.addAction(Intent.ACTION_PACKAGE_CHANGED);
+#--- end of part1 ---
